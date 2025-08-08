@@ -1,4 +1,5 @@
 # main.py
+from typing import Dict
 import argparse
 from contextvars import ContextVar
 import logging
@@ -8,6 +9,7 @@ from random import choice
 import threading
 import webapplib
 import yaml
+import copy
 
 logger = logging.getLogger(__name__)
 root = logging.getLogger()
@@ -19,12 +21,21 @@ MULTI_TENANT_CONFIG_EXPLANATION = (
 )
 
 
-def configure_logging_for_tenant(log_config_path: str):
+def configure_logging_for_tenant(server_name: str, log_config_path: str):
+    """
+    Args:
+        server_name: TODO
+        log_config_path: The path to the logging config file to load. The file contents should
+            conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
+    """
+
     with open(log_config_path, "rb") as f:
         log_config = yaml.safe_load(f.read())
 
     if not log_config:
         logger.warning("Loaded a blank logging config (%s)?", log_config_path)
+
+    new_log_config = {}
 
     # Raise if someone has configured this but we're not going to use their value
     assert not log_config.get("incremental"), (
@@ -34,7 +45,7 @@ def configure_logging_for_tenant(log_config_path: str):
     )
     # We override this as we we don't want to blow away other logging config that other
     # tenants have already applied
-    log_config["incremental"] = True
+    new_log_config["incremental"] = True
 
     # Raise if someone has configured this but we're not going to use their value
     assert not log_config["disable_existing_loggers"], (
@@ -44,7 +55,71 @@ def configure_logging_for_tenant(log_config_path: str):
     )
     # We override this as we we don't want to blow away other loggers that other tenants
     # have already applied
-    log_config["disable_existing_loggers"] = False
+    new_log_config["disable_existing_loggers"] = False
+
+    # We have to namespace the filters, handlers, and formatters so that they don't
+    # conflict with other tenants' logging config.
+    unprefixed_config_lookup_map = Dict[str, Dict[str, str]] = {}
+    for key in (
+        # Do formatters first - they don't refer to anything else
+        "formatters",
+        # Next, do filters - they don't refer to anything else, either
+        "filters",
+        "handlers",
+    ):
+        if key in log_config:
+            new_log_config[key] = {}
+            for name, value in log_config[key].items():
+                # Prefix with the `server_name`
+                new_name = f"{server_name}.{name}"
+                # Take a deep-copy so we can mutate it without affecting the original
+                new_log_config[key][new_name] = copy.deepcopy(value)
+
+                # Keep track of the original name so that we can update references
+                unprefixed_config_lookup_map.setdefault(key, {})[name] = new_name
+
+    # Update the references to the filters, handlers, and formatters the `handlers`,
+    # `loggers`, and `root`
+    if "handlers" in log_config:
+        for handler_name, handler in log_config["handlers"]:
+            if "formatter" in handler:
+                # Update the formatter name
+                new_log_config["handlers"][handler_name]["formatter"] = (
+                    unprefixed_config_lookup_map["formatters"].get(
+                        handler["formatter"], handler["formatter"]
+                    )
+                )
+            if "filters" in handler:
+                # Update the filter names
+                new_log_config["handlers"][handler_name]["filters"] = [
+                    unprefixed_config_lookup_map["filters"].get(
+                        filter_name, filter_name
+                    )
+                    for filter_name in handler["filters"]
+                ]
+
+    for logger_key in ("loggers", "root"):
+        if logger_key in log_config:
+            # Take a deep-copy so we can mutate it without affecting the original
+            new_log_config[logger_key] = copy.deepcopy(log_config[logger_key])
+            for logger_name, logger in log_config[logger_key].items():
+                if "handlers" in logger:
+                    # Update the handler names
+                    new_log_config[logger_key][logger_name]["handlers"] = [
+                        unprefixed_config_lookup_map["handlers"].get(
+                            handler_name, handler_name
+                        )
+                        for handler_name in logger["handlers"]
+                    ]
+
+                if "filters" in logger:
+                    # Update the filter names
+                    new_log_config[logger_key][logger_name]["filters"] = [
+                        unprefixed_config_lookup_map["filters"].get(
+                            filter_name, filter_name
+                        )
+                        for filter_name in logger["filters"]
+                    ]
 
     logging.config.DictConfigurator(log_config).configure_filter
 
