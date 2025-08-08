@@ -1,0 +1,15 @@
+[project]
+name = "vhost-logging2"
+version = "0.1.0"
+description = ""
+authors = [{ name = "Eric Eastwood", email = "contact@ericeastwood.com" }]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.13.0"
+PyYAML = ">=5.3"
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
