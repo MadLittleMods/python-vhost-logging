@@ -19,6 +19,36 @@ MULTI_TENANT_CONFIG_EXPLANATION = (
 )
 
 
+def configure_logging_for_tenant(log_config_path: str):
+    with open(log_config_path, "rb") as f:
+        log_config = yaml.safe_load(f.read())
+
+    if not log_config:
+        logger.warning("Loaded a blank logging config (%s)?", log_config_path)
+
+    # Raise if someone has configured this but we're not going to use their value
+    assert not log_config.get("incremental"), (
+        "Logging config must have `incremental` unset or `incremental: true`. "
+        f"Found `incremental: {log_config.get('incremental')}`."
+        + MULTI_TENANT_CONFIG_EXPLANATION
+    )
+    # We override this as we we don't want to blow away other logging config that other
+    # tenants have already applied
+    log_config["incremental"] = True
+
+    # Raise if someone has configured this but we're not going to use their value
+    assert not log_config["disable_existing_loggers"], (
+        "Logging config must have `disable_existing_loggers` unset or False. "
+        f"Found `disable_existing_loggers: {log_config.get('disable_existing_loggers')}`."
+        + MULTI_TENANT_CONFIG_EXPLANATION
+    )
+    # We override this as we we don't want to blow away other loggers that other tenants
+    # have already applied
+    log_config["disable_existing_loggers"] = False
+
+    logging.config.DictConfigurator(log_config).configure_filter
+
+
 class Request:
     """
     A simple dummy request class which just holds dummy HTTP request method,
