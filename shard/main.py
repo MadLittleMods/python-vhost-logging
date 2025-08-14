@@ -4,7 +4,7 @@ from contextvars import ContextVar
 import logging
 import os
 from random import choice
-import webapplib
+import shard.webapplib as webapplib
 # import threading
 
 logger = logging.getLogger(__name__)
@@ -42,14 +42,14 @@ REQUESTS = [
 # such as HTTP method, client IP and username
 
 formatter = logging.Formatter(
-    "%(threadName)-11s %(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
+    "%(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
 )
 
 # Create our context variables. These will be filled at the start of request
 # processing, and used in the logging that happens during that processing
 
-ctx_request = ContextVar("request")
-ctx_appname = ContextVar("appname")
+ctx_request: ContextVar = ContextVar("request")
+ctx_appname: ContextVar = ContextVar("appname")
 
 
 class InjectingFilter(logging.Filter):

@@ -1,10 +1,11 @@
-from typing import Dict
+from typing import Dict, Any
 import logging.config
 import copy
 import itertools
 import yaml
 
 root = logging.getLogger()
+logger = logging.getLogger(__name__)
 
 MULTI_TENANT_CONFIG_EXPLANATION = (
     "This is a restriction because it's possible to configure multiple homeserver "
@@ -12,7 +13,7 @@ MULTI_TENANT_CONFIG_EXPLANATION = (
 )
 
 
-def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
+def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     """
     Namespace all of the `formatters`, `filters`, and `handlers` by prefixing the name with
     the given namespace string.
@@ -24,10 +25,10 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     Returns:
         A new logging config dict
     """
-    new_log_config = {}
+    new_log_config: Dict[str, Any] = {}
 
     # Namespace the filters, handlers, and formatters
-    unprefixed_config_lookup_map = Dict[str, Dict[str, str]] = {}
+    unprefixed_config_lookup_map: Dict[str, Dict[str, str]] = {}
     for key in (
         # Do formatters first - they don't refer to anything else
         "formatters",
@@ -66,7 +67,7 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                 ]
 
     # Take a deep-copy so we can mutate it without affecting the original
-    if "loggers" not in new_log_config:
+    if "loggers" in new_log_config:
         new_log_config["loggers"] = copy.deepcopy(log_config["loggers"])
     if "root" in log_config:
         new_log_config["root"] = copy.deepcopy(log_config["root"])
@@ -74,7 +75,7 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     # Update the references to the `filters` and `handlers` in the `loggers`, and `root`
     for logger_name, logger in itertools.chain(
         new_log_config.get("loggers", {}).items(),
-        [("root", new_log_config["root"]) if "root" in new_log_config else ()],
+        [("root", new_log_config["root"])] if "root" in new_log_config else [],
     ):
         if "handlers" in logger:
             # Update the handler names
@@ -89,6 +90,8 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                 unprefixed_config_lookup_map["filters"].get(filter_name, filter_name)
                 for filter_name in logger["filters"]
             ]
+
+    return new_log_config
 
 
 # TODO: We probably have to use `instance_id` instead of `server_name` to support
@@ -172,7 +175,7 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
 
     # We have to namespace the `formatters`, `filters`, and `handlers` so that they don't
     # conflict with other tenants' logging config.
-    new_log_config = _namespace_logging_dict_config(
+    new_log_config = namespace_logging_dict_config(
         namespace=server_name, log_config=log_config
     )
 
@@ -245,10 +248,9 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
     # log-level. That means if a logger is configured at `DEBUG` for one tenant and
     # `INFO` for another, we need to use `DEBUG` for both. We will later use a filter to
     # ensure that only the relevant log messages are passed through.
-    existing_loggers = list(root.manager.loggerDict.keys())
     for name, logger_config in itertools.chain(
         new_log_config.get("loggers", {}).items(),
-        [("root", new_log_config["root"]) if "root" in new_log_config else ()],
+        [("root", new_log_config["root"])] if "root" in new_log_config else [],
     ):
         # Keep track of the log level for each server so we can take the superset (most permissive)
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
@@ -256,8 +258,8 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
         )
 
         # If the logger already exists, we need to update its level
-        if existing_loggers.get(name):
-            existing_loggers[name].setLevel(_get_most_permissive_log_level(name))
+        if existing_logger := root.manager.loggerDict.get(name):
+            existing_logger.setLevel(_get_most_permissive_log_level(name))
         # Otherwise, we need to create a new logger
         else:
             # TODO: Do we need to worry about doing the extra logic in `logging.config.dictConfig(log_config)`?

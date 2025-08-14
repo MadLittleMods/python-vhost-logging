@@ -1,8 +1,14 @@
 # Per-tenant logging for vhosting
 
-Proof of concept for per-tenant logging in a virtual hosting environment.
+Proof of concept for per-tenant logging in a multi-tenant/virtual hosting environment.
 
 Allows for per-tenant logging configuration.
+
+Terminology:
+
+ - shard: A single instance that can host multiple server tenants.
+ - tenant: A single server instance hosted by a shard, with its own configuration. You
+   might also think of this as a "virtual host".
 
 ### Background
 
@@ -10,12 +16,17 @@ The multi-server application example is based off the example in the Python docs
 base example they give works to separate logs based on the server but does not allow
 per-server logging config.
 
-> For the purposes of illustration, say that you have different web applications, each independent of the other but running in the same Python process and using a library common to them. How can each of these applications have their own log, where all logging messages from the library (and other request processing code) are directed to the appropriate application’s log file, while including in the log additional contextual information such as client IP, HTTP request method and client username?
+> For the purposes of illustration, say that you have different web applications, each
+> independent of the other but running in the same Python process and using a library
+> common to them. How can each of these applications have their own log, where all
+> logging messages from the library (and other request processing code) are directed to
+> the appropriate application’s log file, while including in the log additional
+> contextual information such as client IP, HTTP request method and client username?
 >
 > *-- https://docs.python.org/3/howto/logging-cookbook.html#use-of-contextvars*
 
 
-### Install
+### Install dependencies
 
 
 ```
@@ -30,6 +41,11 @@ poetry run shard
 ```
 
 
+### Linting
+
+```
+poetry run ./scripts-dev/lint.sh
+```
 
 ### Testing
 

@@ -2,7 +2,7 @@ version: 1
 
 formatters:
   precise:
-    format: "%(threadName)-11s %(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
+    format: "%(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
 
 # filters:
 #   TODO
