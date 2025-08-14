@@ -20,7 +20,8 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
 
     Args:
         namespace: String to prefix all `formatters`, `filters`, and `handlers` with
-        log_config: The logging config dict to work with
+        log_config: The logging config dict to work with. As described in
+            https://docs.python.org/3/library/logging.config.html#dictionary-schema-details
 
     Returns:
         A new logging config dict
@@ -48,8 +49,8 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                 unprefixed_config_lookup_map.setdefault(key, {})[name] = new_name
 
     # Update the references to the `formatters`, `filters` in the `handlers`
-    if "handlers" in log_config:
-        for handler_name, handler in log_config["handlers"]:
+    if "handlers" in new_log_config:
+        for handler_name, handler in new_log_config["handlers"].items():
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
@@ -67,7 +68,7 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                 ]
 
     # Take a deep-copy so we can mutate it without affecting the original
-    if "loggers" in new_log_config:
+    if "loggers" in log_config:
         new_log_config["loggers"] = copy.deepcopy(log_config["loggers"])
     if "root" in log_config:
         new_log_config["root"] = copy.deepcopy(log_config["root"])
