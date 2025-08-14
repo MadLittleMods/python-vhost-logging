@@ -21,44 +21,21 @@ MULTI_TENANT_CONFIG_EXPLANATION = (
 )
 
 
-def configure_logging_for_tenant(server_name: str, log_config_path: str):
+def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     """
+    Namespace all of the `formatters`, `filters`, and `handlers` by prefixing the name with
+    the given namespace string.
+
     Args:
-        server_name: TODO
-        log_config_path: The path to the logging config file to load. The file contents should
-            conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
+        namespace: String to prefix all `formatters`, `filters`, and `handlers` with
+        log_config: The logging config dict to work with
+
+    Returns:
+        A new logging config dict
     """
-
-    with open(log_config_path, "rb") as f:
-        log_config = yaml.safe_load(f.read())
-
-    if not log_config:
-        logger.warning("Loaded a blank logging config (%s)?", log_config_path)
-
     new_log_config = {}
 
-    # Raise if someone has configured this but we're not going to use their value
-    assert not log_config.get("incremental"), (
-        "Logging config must have `incremental` unset or `incremental: true`. "
-        f"Found `incremental: {log_config.get('incremental')}`."
-        + MULTI_TENANT_CONFIG_EXPLANATION
-    )
-    # We override this as we we don't want to blow away other logging config that other
-    # tenants have already applied
-    new_log_config["incremental"] = True
-
-    # Raise if someone has configured this but we're not going to use their value
-    assert not log_config["disable_existing_loggers"], (
-        "Logging config must have `disable_existing_loggers` unset or False. "
-        f"Found `disable_existing_loggers: {log_config.get('disable_existing_loggers')}`."
-        + MULTI_TENANT_CONFIG_EXPLANATION
-    )
-    # We override this as we we don't want to blow away other loggers that other tenants
-    # have already applied
-    new_log_config["disable_existing_loggers"] = False
-
-    # We have to namespace the filters, handlers, and formatters so that they don't
-    # conflict with other tenants' logging config.
+    # Namespace the filters, handlers, and formatters
     unprefixed_config_lookup_map = Dict[str, Dict[str, str]] = {}
     for key in (
         # Do formatters first - they don't refer to anything else
@@ -70,8 +47,8 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
         if key in log_config:
             new_log_config[key] = {}
             for name, value in log_config[key].items():
-                # Prefix with the `server_name`
-                new_name = f"{server_name}.{name}"
+                # Prefix with the `namespace`
+                new_name = f"{namespace}.{name}"
                 # Take a deep-copy so we can mutate it without affecting the original
                 new_log_config[key][new_name] = copy.deepcopy(value)
 
@@ -120,6 +97,51 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
                         )
                         for filter_name in logger["filters"]
                     ]
+
+
+def configure_logging_for_tenant(server_name: str, log_config_path: str):
+    """
+    Args:
+        server_name: TODO
+        log_config_path: The path to the logging config file to load. The file contents should
+            conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
+    """
+
+    with open(log_config_path, "rb") as f:
+        log_config = yaml.safe_load(f.read())
+
+    if not log_config:
+        logger.warning("Loaded a blank logging config (%s)?", log_config_path)
+
+    new_log_config = {}
+
+    # Raise if someone has configured this but we're not going to use their value
+    assert not log_config.get("incremental"), (
+        "Logging config must have `incremental` unset or `incremental: true`. "
+        f"Found `incremental: {log_config.get('incremental')}`."
+        + MULTI_TENANT_CONFIG_EXPLANATION
+    )
+    # We override this as we we don't want to blow away other logging config that other
+    # tenants have already applied
+    new_log_config["incremental"] = True
+
+    # Raise if someone has configured this but we're not going to use their value
+    assert not log_config["disable_existing_loggers"], (
+        "Logging config must have `disable_existing_loggers` unset or False. "
+        f"Found `disable_existing_loggers: {log_config.get('disable_existing_loggers')}`."
+        + MULTI_TENANT_CONFIG_EXPLANATION
+    )
+    # We override this as we we don't want to blow away other loggers that other tenants
+    # have already applied
+    new_log_config["disable_existing_loggers"] = False
+
+    # We have to namespace the filters, handlers, and formatters so that they don't
+    # conflict with other tenants' logging config.
+    new_log_config = _namespace_logging_dict_config(
+        namespace=server_name, log_config=log_config
+    )
+
+    # TODO: Deal with incremental merging logic, https://docs.python.org/3/library/logging.config.html#incremental-configuration
 
     logging.config.DictConfigurator(log_config).configure_filter
 
