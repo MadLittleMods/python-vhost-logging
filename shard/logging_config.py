@@ -1,20 +1,10 @@
-# main.py
 from typing import Dict
-import argparse
-import itertools
-from contextvars import ContextVar
-import logging
 import logging.config
-import os
-from random import choice
-import threading
-import webapplib
-import yaml
 import copy
+import itertools
+import yaml
 
-logger = logging.getLogger(__name__)
 root = logging.getLogger()
-root.setLevel(logging.DEBUG)
 
 MULTI_TENANT_CONFIG_EXPLANATION = (
     "This is a restriction because it's possible to configure multiple homeserver "
@@ -75,29 +65,30 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                     for filter_name in handler["filters"]
                 ]
 
-    # Update the references to the `filters` and `handlers` in the `loggers`, and `root`
-    for logger_key in ("loggers", "root"):
-        if logger_key in log_config:
-            # Take a deep-copy so we can mutate it without affecting the original
-            new_log_config[logger_key] = copy.deepcopy(log_config[logger_key])
-            for logger_name, logger in log_config[logger_key].items():
-                if "handlers" in logger:
-                    # Update the handler names
-                    new_log_config[logger_key][logger_name]["handlers"] = [
-                        unprefixed_config_lookup_map["handlers"].get(
-                            handler_name, handler_name
-                        )
-                        for handler_name in logger["handlers"]
-                    ]
+    # Take a deep-copy so we can mutate it without affecting the original
+    if "loggers" not in new_log_config:
+        new_log_config["loggers"] = copy.deepcopy(log_config["loggers"])
+    if "root" in log_config:
+        new_log_config["root"] = copy.deepcopy(log_config["root"])
 
-                if "filters" in logger:
-                    # Update the filter names
-                    new_log_config[logger_key][logger_name]["filters"] = [
-                        unprefixed_config_lookup_map["filters"].get(
-                            filter_name, filter_name
-                        )
-                        for filter_name in logger["filters"]
-                    ]
+    # Update the references to the `filters` and `handlers` in the `loggers`, and `root`
+    for logger_name, logger in itertools.chain(
+        new_log_config.get("loggers", {}).items(),
+        [("root", new_log_config["root"]) if "root" in new_log_config else ()],
+    ):
+        if "handlers" in logger:
+            # Update the handler names
+            logger["handlers"] = [
+                unprefixed_config_lookup_map["handlers"].get(handler_name, handler_name)
+                for handler_name in logger["handlers"]
+            ]
+
+        if "filters" in logger:
+            # Update the filter names
+            logger["filters"] = [
+                unprefixed_config_lookup_map["filters"].get(filter_name, filter_name)
+                for filter_name in logger["filters"]
+            ]
 
 
 # TODO: We probably have to use `instance_id` instead of `server_name` to support
@@ -274,148 +265,8 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
 
         # Since Python doesn't handle this for us for `incremental` updates, we need
         # to do it manually
-        logger = logging.getLogger(name)
+        logger_instance = logging.getLogger(name)
         if handlers := logger_config.get("handlers"):
-            logging_dict_configurator.add_handlers(logger, handlers)
+            logging_dict_configurator.add_handlers(logger_instance, handlers)
         if filters := logger_config.get("filters"):
-            logging_dict_configurator.add_filters(logger, filters)
-
-
-class Request:
-    """
-    A simple dummy request class which just holds dummy HTTP request method,
-    client IP address and client username
-    """
-
-    def __init__(self, method, ip, user):
-        self.method = method
-        self.ip = ip
-        self.user = user
-
-
-# A dummy set of requests which will be used in the simulation - we'll just pick
-# from this list randomly. Note that all GET requests are from 192.168.2.XXX
-# addresses, whereas POST requests are from 192.16.3.XXX addresses. Three users
-# are represented in the sample requests.
-
-REQUESTS = [
-    Request("GET", "192.168.2.20", "jim"),
-    Request("POST", "192.168.3.20", "fred"),
-    Request("GET", "192.168.2.21", "sheila"),
-    Request("POST", "192.168.3.21", "jim"),
-    Request("GET", "192.168.2.22", "fred"),
-    Request("POST", "192.168.3.22", "sheila"),
-]
-
-# Note that the format string includes references to request context information
-# such as HTTP method, client IP and username
-
-formatter = logging.Formatter(
-    "%(threadName)-11s %(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
-)
-
-# Create our context variables. These will be filled at the start of request
-# processing, and used in the logging that happens during that processing
-
-ctx_request = ContextVar("request")
-ctx_appname = ContextVar("appname")
-
-
-class InjectingFilter(logging.Filter):
-    """
-    A filter which injects context-specific information into logs and ensures
-    that only information for a specific webapp is included in its log
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    def filter(self, record):
-        request = ctx_request.get()
-        record.method = request.method
-        record.ip = request.ip
-        record.user = request.user
-        record.appName = appName = ctx_appname.get()
-        return appName == self.app.name
-
-
-class WebApp:
-    """
-    A dummy web application class which has its own handler and filter for a
-    webapp-specific log.
-    """
-
-    def __init__(self, name):
-        self.name = name
-        handler = logging.FileHandler(name + ".log", "w")
-        f = InjectingFilter(self)
-        handler.setFormatter(formatter)
-        handler.addFilter(f)
-        root.addHandler(handler)
-        self.num_requests = 0
-
-    def process_request(self, request):
-        """
-        This is the dummy method for processing a request. It's called on a
-        different thread for every request. We store the context information into
-        the context vars before doing anything else.
-        """
-        ctx_request.set(request)
-        ctx_appname.set(self.name)
-        self.num_requests += 1
-        logger.debug("Request processing started")
-        webapplib.useful()
-        logger.debug("Request processing finished")
-
-
-def main():
-    fn = os.path.splitext(os.path.basename(__file__))[0]
-    adhf = argparse.ArgumentDefaultsHelpFormatter
-    ap = argparse.ArgumentParser(
-        formatter_class=adhf,
-        prog=fn,
-        description="Simulate a couple of web "
-        "applications handling some "
-        "requests, showing how request "
-        "context can be used to "
-        "populate logs",
-    )
-    aa = ap.add_argument
-    aa("--count", "-c", type=int, default=100, help="How many requests to simulate")
-    options = ap.parse_args()
-
-    # Create the dummy webapps and put them in a list which we can use to select
-    # from randomly
-    app1 = WebApp("app1")
-    app2 = WebApp("app2")
-    apps = [app1, app2]
-    # threads = []
-    # Add a common handler which will capture all events
-    handler = logging.FileHandler("app.log", "w")
-    handler.setFormatter(formatter)
-    root.addHandler(handler)
-
-    # Generate calls to process requests
-    for i in range(options.count):
-        try:
-            # Pick an app at random and a request for it to process
-            app = choice(apps)
-            request = choice(REQUESTS)
-            # Process the request in its own thread
-            # t = threading.Thread(target=app.process_request, args=(request,))
-            # threads.append(t)
-            # t.start()
-            app.process_request(request)
-        except KeyboardInterrupt:
-            break
-
-    # Wait for the threads to terminate
-    # for t in threads:
-    #     t.join()
-
-    for app in apps:
-        print("%s processed %s requests" % (app.name, app.num_requests))
-
-
-if __name__ == "__main__":
-    main()
+            logging_dict_configurator.add_filters(logger_instance, filters)

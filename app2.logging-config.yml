@@ -1,0 +1,41 @@
+version: 1
+
+formatters:
+  precise:
+    format: "%(threadName)-11s %(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
+
+# filters:
+#   TODO
+
+handlers:
+  # console:
+  #   class: logging.StreamHandler
+  #   formatter: precise
+  file:
+      class: logging.FileHandler
+      formatter: precise
+      filename: app1.log
+
+loggers:
+    # foo:
+    #     level: INFO
+    bar:
+        level: INFO
+    baz:
+        level: WARN
+
+root:
+    level: INFO
+    handlers: [file]
+
+
+
+# We set this to false so that the loggers stay enabled when we add more homeserver
+# tenants.
+#
+# XXX: This defaults to true and will cause havoc with our logging because one
+# homeserver tenant will configure logging and create the loggers and then the second
+# homeserver tenant will configure logging again (which would
+# `disable_existing_loggers`) and since all of the homeservers use the same loggers,
+# nothing gets logged anymore.
+disable_existing_loggers: false
