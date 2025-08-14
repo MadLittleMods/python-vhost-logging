@@ -1,6 +1,7 @@
 # main.py
 from typing import Dict
 import argparse
+import itertools
 from contextvars import ContextVar
 import logging
 import logging.config
@@ -55,8 +56,7 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                 # Keep track of the original name so that we can update references
                 unprefixed_config_lookup_map.setdefault(key, {})[name] = new_name
 
-    # Update the references to the filters, handlers, and formatters the `handlers`,
-    # `loggers`, and `root`
+    # Update the references to the `formatters`, `filters` in the `handlers`
     if "handlers" in log_config:
         for handler_name, handler in log_config["handlers"]:
             if "formatter" in handler:
@@ -75,6 +75,7 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                     for filter_name in handler["filters"]
                 ]
 
+    # Update the references to the `filters` and `handlers` in the `loggers`, and `root`
     for logger_key in ("loggers", "root"):
         if logger_key in log_config:
             # Take a deep-copy so we can mutate it without affecting the original
@@ -99,6 +100,47 @@ def _namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
                     ]
 
 
+# TODO: We probably have to use `instance_id` instead of `server_name` to support
+# multiple workers being in the same Python process
+logger_name_to_server_name_to_log_level_map: Dict[str, Dict[str, int]] = {}
+"""
+Map from logger name to a map of server names to log levels.
+"""
+
+
+# TODO: When a server is deprovisioned, clean-up `formatters`, `filters`, and `handlers`
+# and logger levels
+# TODO: Clean up `logger_name_to_server_name_to_log_level_map` when server is deprovisioned
+
+
+def _get_most_permissive_log_level(logger_name: str) -> int:
+    """
+    Get the most permissive lowest log level for a logger across all tenants (excluding
+    `logging.NOT_SET`).
+
+    Args:
+        logger_name: The name of the logger.
+
+    Returns:
+        The most permissive log level.
+    """
+
+    min_log_level = logging.NOTSET
+    for log_level in logger_name_to_server_name_to_log_level_map.get(
+        logger_name, {}
+    ).values():
+        # If we find the lowest log level, we can short-cut and return that directly
+        if log_level == logging.DEBUG:
+            min_log_level = logging.DEBUG
+            break
+        # We ignore `logging.NOTSET` as that equates to no logging whereas we want to
+        # find the level with the most logging out of all of the servers.
+        elif log_level != logging.NOTSET:
+            min_log_level = max(min_log_level, log_level)
+
+    return min_log_level
+
+
 def configure_logging_for_tenant(server_name: str, log_config_path: str):
     """
     Args:
@@ -111,7 +153,9 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
         log_config = yaml.safe_load(f.read())
 
     if not log_config:
-        logger.warning("Loaded a blank logging config (%s)?", log_config_path)
+        logger.warning(
+            "Loaded a blank logging config (%s) for %s?", log_config_path, server_name
+        )
 
     new_log_config = {}
 
@@ -135,15 +179,106 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
     # have already applied
     new_log_config["disable_existing_loggers"] = False
 
-    # We have to namespace the filters, handlers, and formatters so that they don't
+    # We have to namespace the `formatters`, `filters`, and `handlers` so that they don't
     # conflict with other tenants' logging config.
     new_log_config = _namespace_logging_dict_config(
         namespace=server_name, log_config=log_config
     )
 
-    # TODO: Deal with incremental merging logic, https://docs.python.org/3/library/logging.config.html#incremental-configuration
+    # We can't just pass this `incremental` config to
+    # `logging.config.dictConfig(log_config)` and expect it to work as the incremental
+    # merging logic (described in
+    # https://docs.python.org/3/library/logging.config.html#incremental-configuration)
+    # "will completely ignore any `formatters` and `filters` entries, and process only the
+    # `level` settings in the `handlers` entries, and the `level` and propagate settings in
+    # the `loggers` and `root` entries."
+    #
+    # So we must handle it ourselves. Since we know that none of the `formatters`,
+    # `filters`, and `handlers` will conflict and refer to existing log config from
+    # other tenants (because we namespaced it), we basically just apply the same logic
+    # that `logging.config.dictConfig(log_config)` would do without clearing existing
+    # handlers/loggers.
+    #
+    # TODO: Make sure we think about edge cases where a tenant is re-provisioned on the
+    # same shard.
 
-    logging.config.DictConfigurator(log_config).configure_filter
+    logging_dict_configurator = logging.config.DictConfigurator(log_config)
+
+    # Do `formatters` first - they don't refer to anything else
+    formatter_map: Dict[str, logging.Formatter] = {}
+    for name, formater_config in new_log_config.get("formatters", {}).items():
+        try:
+            formatter_map[name] = logging_dict_configurator.configure_formatter(
+                formater_config
+            )
+        except Exception as e:
+            raise ValueError("Unable to configure formatter %r" % name) from e
+    # Next, do `filters` - they don't refer to anything else, either
+    filter_map: Dict[str, logging.Filter] = {}
+    for name, filter_config in new_log_config.get("filters", {}).items():
+        try:
+            filter_map[name] = logging_dict_configurator.configure_filter(filter_config)
+        except Exception as e:
+            raise ValueError("Unable to configure filter %r" % name) from e
+
+    # Next, do `handlers` - they refer to `formatters` and `filters`.
+    # As `handlers` can refer to other `handlers`, sort the keys
+    # to allow a deterministic order of configuration.
+    handler_map: Dict[str, logging.Handler] = {}
+    deferred_handlers = []
+    for name, handler_config in sorted(new_log_config.get("handlers", {}).items()):
+        try:
+            handler = logging_dict_configurator.configure_handler(handler_config)
+            handler.name = name
+            handler_map[name] = handler
+        except Exception as e:
+            # Necessary because a handler can refer to another handler
+            if " not configured yet" in str(e.__cause__):
+                deferred_handlers.append(name)
+            else:
+                raise ValueError("Unable to configure handler %r" % name) from e
+
+    # Now do `handlers` that were deferred
+    for name in deferred_handlers:
+        try:
+            handler_config = new_log_config.get("handlers", {})[name]
+            handler = logging_dict_configurator.configure_handler(handler_config)
+            handler.name = name
+            handler_map[name] = handler
+        except Exception as e:
+            raise ValueError("Unable to configure handler %r" % name) from e
+
+    # Next, do `loggers` and `root` - they refer to `handlers` and `filters`.
+    #
+    # Since `loggers` are shared across all tenants, we have to take the superset of the
+    # log-level. That means if a logger is configured at `DEBUG` for one tenant and
+    # `INFO` for another, we need to use `DEBUG` for both. We will later use a filter to
+    # ensure that only the relevant log messages are passed through.
+    existing_loggers = list(root.manager.loggerDict.keys())
+    for name, logger_config in itertools.chain(
+        new_log_config.get("loggers", {}).items(),
+        [("root", new_log_config["root"]) if "root" in new_log_config else ()],
+    ):
+        # Keep track of the log level for each server so we can take the superset (most permissive)
+        logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
+            server_name, logger_config.get("level", logging.NOTSET)
+        )
+
+        # If the logger already exists, we need to update its level
+        if existing_loggers.get(name):
+            existing_loggers[name].setLevel(_get_most_permissive_log_level(name))
+        # Otherwise, we need to create a new logger
+        else:
+            # TODO: Do we need to worry about doing the extra logic in `logging.config.dictConfig(log_config)`?
+            logging_dict_configurator.configure_logger(name, logger_config)
+
+        # Since Python doesn't handle this for us for `incremental` updates, we need
+        # to do it manually
+        logger = logging.getLogger(name)
+        if handlers := logger_config.get("handlers"):
+            logging_dict_configurator.add_handlers(logger, handlers)
+        if filters := logger_config.get("filters"):
+            logging_dict_configurator.add_filters(logger, filters)
 
 
 class Request:
@@ -254,7 +389,7 @@ def main():
     app1 = WebApp("app1")
     app2 = WebApp("app2")
     apps = [app1, app2]
-    threads = []
+    # threads = []
     # Add a common handler which will capture all events
     handler = logging.FileHandler("app.log", "w")
     handler.setFormatter(formatter)
@@ -275,8 +410,8 @@ def main():
             break
 
     # Wait for the threads to terminate
-    for t in threads:
-        t.join()
+    # for t in threads:
+    #     t.join()
 
     for app in apps:
         print("%s processed %s requests" % (app.name, app.num_requests))
