@@ -1,6 +1,9 @@
 import unittest
 
-from shard.logging_config import namespace_logging_dict_config
+from shard.logging_config import (
+    configure_logging_for_tenant_with_dict,
+    namespace_logging_dict_config,
+)
 
 
 class NamespaceLoggingDictConfigCase(unittest.TestCase):
@@ -11,14 +14,14 @@ class NamespaceLoggingDictConfigCase(unittest.TestCase):
     def test_namespace_formatters(self):
         log_config = {
             "version": 1,
-            "formatters": {"simple": "%(message)s"},
+            "formatters": {"simple": {"format": "%(message)s"}},
         }
         new_log_config = namespace_logging_dict_config(
             namespace="ns", log_config=log_config
         )
         self.assertDictEqual(
             new_log_config["formatters"],
-            {"ns.simple": "%(message)s"},
+            {"ns.simple": {"format": "%(message)s"}},
         )
 
     def test_namespace_filters(self):
@@ -50,7 +53,7 @@ class NamespaceLoggingDictConfigCase(unittest.TestCase):
     def test_replace_references_in_handler(self):
         log_config = {
             "version": 1,
-            "formatters": {"simple": "%(message)s"},
+            "formatters": {"simple": {"format": "%(message)s"}},
             "filters": {"only_x": {"()": "path.to.OnlyXFilter", "x": "foo"}},
             "handlers": {
                 "console": {
@@ -130,6 +133,29 @@ class NamespaceLoggingDictConfigCase(unittest.TestCase):
                 "handlers": ["ns.console"],
                 "filters": ["ns.only_x"],
             },
+        )
+
+
+class ConfigureLoggingForTenantCase(unittest.TestCase):
+    """
+    Test `namespace_logging_dict_config`
+    """
+
+    def test_asdf(self):
+        log_config = {
+            "version": 1,
+            "formatters": {"simple": {"format": "%(message)s"}},
+            "handlers": {
+                "console": {
+                    "class": "logging.StreamHandler",
+                    "formatter": "simple",
+                    "level": "DEBUG",
+                }
+            },
+            "disable_existing_loggers": False,
+        }
+        configure_logging_for_tenant_with_dict(
+            server_name="server1", log_config=log_config
         )
 
 

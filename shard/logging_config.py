@@ -136,22 +136,17 @@ def _get_most_permissive_log_level(logger_name: str) -> int:
     return min_log_level
 
 
-def configure_logging_for_tenant(server_name: str, log_config_path: str):
+def configure_logging_for_tenant_with_dict(
+    server_name: str, log_config: Dict[str, Any]
+):
     """
+    TODO
+
     Args:
         server_name: TODO
-        log_config_path: The path to the logging config file to load. The file contents should
-            conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
+        log_config: The logging config dict to work with. As described in
+            https://docs.python.org/3/library/logging.config.html#dictionary-schema-details
     """
-
-    with open(log_config_path, "rb") as f:
-        log_config = yaml.safe_load(f.read())
-
-    if not log_config:
-        logger.warning(
-            "Loaded a blank logging config (%s) for %s?", log_config_path, server_name
-        )
-
     new_log_config = {}
 
     # Raise if someone has configured this but we're not going to use their value
@@ -197,7 +192,7 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
     # TODO: Make sure we think about edge cases where a tenant is re-provisioned on the
     # same shard.
 
-    logging_dict_configurator = logging.config.DictConfigurator(log_config)
+    logging_dict_configurator = logging.config.DictConfigurator(new_log_config)
 
     # Do `formatters` first - they don't refer to anything else
     formatter_map: Dict[str, logging.Formatter] = {}
@@ -273,3 +268,26 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):
             logging_dict_configurator.add_handlers(logger_instance, handlers)
         if filters := logger_config.get("filters"):
             logging_dict_configurator.add_filters(logger_instance, filters)
+
+
+def configure_logging_for_tenant(server_name: str, log_config_path: str):
+    """
+    TODO
+
+    Args:
+        server_name: TODO
+        log_config_path: The path to the logging config file to load. The file contents should
+            conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
+    """
+
+    with open(log_config_path, "rb") as f:
+        log_config = yaml.safe_load(f.read())
+
+    if not log_config:
+        logger.warning(
+            "Loaded a blank logging config (%s) for %s?", log_config_path, server_name
+        )
+
+    configure_logging_for_tenant_with_dict(
+        server_name=server_name, log_config=log_config
+    )

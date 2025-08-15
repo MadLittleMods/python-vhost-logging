@@ -50,5 +50,8 @@ poetry run ./scripts-dev/lint.sh
 ### Testing
 
 ```
-poetry run python tests/test_logging_config.py
+poetry run python -m unittest discover tests/
+
+# Run a single test
+poetry run python -m unittest tests.test_logging_config.ConfigureLoggingForTenantCase
 ```
