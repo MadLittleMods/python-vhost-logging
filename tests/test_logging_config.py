@@ -1,4 +1,6 @@
 import unittest
+import logging
+import tempfile
 
 from shard.logging_config import (
     configure_logging_for_tenant_with_dict,
@@ -141,22 +143,71 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
     Test `namespace_logging_dict_config`
     """
 
-    def test_asdf(self):
-        log_config = {
-            "version": 1,
-            "formatters": {"simple": {"format": "%(message)s"}},
-            "handlers": {
-                "console": {
-                    "class": "logging.StreamHandler",
-                    "formatter": "simple",
-                    "level": "DEBUG",
-                }
-            },
-            "disable_existing_loggers": False,
-        }
-        configure_logging_for_tenant_with_dict(
-            server_name="server1", log_config=log_config
-        )
+    def test_per_tenant_handlers(self):
+        """
+        Test that each tenant can use the same log configuration but end up with their
+        own handlers.
+        """
+        with (
+            tempfile.NamedTemporaryFile(buffering=0) as log_file1,
+            tempfile.NamedTemporaryFile(buffering=0) as log_file2,
+        ):
+            base_log_config = {
+                "version": 1,
+                "formatters": {"simple": {"format": "%(message)s"}},
+                "loggers": {
+                    "foo": {
+                        "level": "DEBUG",
+                    }
+                },
+                "root": {
+                    "level": "INFO",
+                    "handlers": ["file"],
+                },
+                "disable_existing_loggers": False,
+            }
+            configure_logging_for_tenant_with_dict(
+                server_name="server1",
+                log_config={
+                    **base_log_config,
+                    "handlers": {
+                        "file": {
+                            "class": "logging.FileHandler",
+                            "formatter": "simple",
+                            "filename": log_file1.name,
+                        }
+                    },
+                },
+            )
+            configure_logging_for_tenant_with_dict(
+                server_name="server2",
+                log_config={
+                    **base_log_config,
+                    "handlers": {
+                        "file": {
+                            "class": "logging.FileHandler",
+                            "formatter": "simple",
+                            "filename": log_file2.name,
+                        }
+                    },
+                },
+            )
+
+            root_logger = logging.getLogger()
+            root_logger.info("root info")
+
+            foo_logger = logging.getLogger("foo")
+            foo_logger.info("foo info")
+
+            log_file1.flush()
+            log_file1.seek(0)
+            lines = log_file1.readlines()
+            print("asdf", lines)
+
+            log_file2.flush()
+            log_file2.seek(0)
+            lines = log_file2.readlines()
+            print("asdf", lines)
 
 
 def main():

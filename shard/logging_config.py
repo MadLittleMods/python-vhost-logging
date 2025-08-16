@@ -76,7 +76,7 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     # Update the references to the `filters` and `handlers` in the `loggers`, and `root`
     for logger_name, logger in itertools.chain(
         new_log_config.get("loggers", {}).items(),
-        [("root", new_log_config["root"])] if "root" in new_log_config else [],
+        [("", new_log_config["root"])] if "root" in new_log_config else [],
     ):
         if "handlers" in logger:
             # Update the handler names
@@ -203,6 +203,10 @@ def configure_logging_for_tenant_with_dict(
             )
         except Exception as e:
             raise ValueError("Unable to configure formatter %r" % name) from e
+    # Keep the internal `DictConfigurator` config up-to-date. This is important so
+    # future calls can reference these `formatters`
+    logging_dict_configurator.config["formatters"] = formatter_map
+
     # Next, do `filters` - they don't refer to anything else, either
     filter_map: Dict[str, logging.Filter] = {}
     for name, filter_config in new_log_config.get("filters", {}).items():
@@ -210,6 +214,9 @@ def configure_logging_for_tenant_with_dict(
             filter_map[name] = logging_dict_configurator.configure_filter(filter_config)
         except Exception as e:
             raise ValueError("Unable to configure filter %r" % name) from e
+    # Keep the internal `DictConfigurator` config up-to-date. This is important so
+    # future calls can reference these `filters`
+    logging_dict_configurator.config["filters"] = filter_map
 
     # Next, do `handlers` - they refer to `formatters` and `filters`.
     # As `handlers` can refer to other `handlers`, sort the keys
@@ -227,7 +234,6 @@ def configure_logging_for_tenant_with_dict(
                 deferred_handlers.append(name)
             else:
                 raise ValueError("Unable to configure handler %r" % name) from e
-
     # Now do `handlers` that were deferred
     for name in deferred_handlers:
         try:
@@ -237,6 +243,9 @@ def configure_logging_for_tenant_with_dict(
             handler_map[name] = handler
         except Exception as e:
             raise ValueError("Unable to configure handler %r" % name) from e
+    # Keep the internal `DictConfigurator` config up-to-date. This is important so
+    # future calls can reference these `handlers`
+    logging_dict_configurator.config["handlers"] = handler_map
 
     # Next, do `loggers` and `root` - they refer to `handlers` and `filters`.
     #
@@ -246,15 +255,26 @@ def configure_logging_for_tenant_with_dict(
     # ensure that only the relevant log messages are passed through.
     for name, logger_config in itertools.chain(
         new_log_config.get("loggers", {}).items(),
-        [("root", new_log_config["root"])] if "root" in new_log_config else [],
+        [("", new_log_config["root"])] if "root" in new_log_config else [],
     ):
         # Keep track of the log level for each server so we can take the superset (most permissive)
+        #
+        # `logging.getLevelName` does the correct thing of converting string to int like
+        # we want but it was considered a mistake. Ideally, we'd use the dedicated
+        # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
+        # function was added in Python 3.11.
+        log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
+        assert isinstance(log_level, int), (
+            "Expected log level to be converted to an integer"
+        )
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
-            server_name, logger_config.get("level", logging.NOTSET)
+            server_name, log_level
         )
 
         # If the logger already exists, we need to update its level
-        if existing_logger := root.manager.loggerDict.get(name):
+        is_root = name == ""
+        existing_logger = root.manager.loggerDict.get(name) if not is_root else root
+        if existing_logger:
             existing_logger.setLevel(_get_most_permissive_log_level(name))
         # Otherwise, we need to create a new logger
         else:
@@ -270,7 +290,7 @@ def configure_logging_for_tenant_with_dict(
             logging_dict_configurator.add_filters(logger_instance, filters)
 
 
-def configure_logging_for_tenant(server_name: str, log_config_path: str):
+def configure_logging_for_tenant(server_name: str, log_config_path: str):  #
     """
     TODO
 
