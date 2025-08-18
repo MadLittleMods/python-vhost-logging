@@ -201,13 +201,17 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
 
             log_file1.flush()
             log_file1.seek(0)
-            lines = log_file1.readlines()
-            print("asdf", lines)
+            lines = [
+                line.decode("utf-8").strip(" \t\n\r") for line in log_file1.readlines()
+            ]
+            self.assertEqual(lines, ["root info", "foo info"])
 
             log_file2.flush()
             log_file2.seek(0)
-            lines = log_file2.readlines()
-            print("asdf", lines)
+            lines = [
+                line.decode("utf-8").strip(" \t\n\r") for line in log_file2.readlines()
+            ]
+            self.assertEqual(lines, ["root info", "foo info"])
 
 
 def main():
