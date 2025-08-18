@@ -1,5 +1,5 @@
 # main.py
-from typing import Any, Dict, Optional
+from typing import Any
 import argparse
 from contextvars import ContextVar
 import logging
@@ -71,20 +71,21 @@ class WebApp:
     webapp-specific log.
     """
 
-    def __init__(self, name: str, log_config_path: str):
-        self.name = name
+    def __init__(self, server_name: str, log_config_path: str):
+        self.server_name = server_name
 
         if log_config_path is not None:
-            configure_logging_for_tenant(self.name, log_config_path)
+            configure_logging_for_tenant(self.server_name, log_config_path)
 
         self.num_requests = 0
 
     def process_request(self, request):
         """
-        This is the dummy method for processing a request. We store the context
-        information into the context vars before doing work on the request itself.
+        This is the dummy method for processing a request.
         """
-        with using_server_name(self.name):
+        # Store the context information into the context vars before doing work on the
+        # request itself
+        with using_server_name(self.server_name):
             ctx_request.set(request)
             self.num_requests += 1
             logger.debug("Request processing started")
@@ -122,8 +123,8 @@ def main():
 
     # Create the dummy webapps and put them in a list which we can use to select
     # from randomly
-    app1 = WebApp("app1", log_config_path="app1.logging-config.yml")
-    app2 = WebApp("app2", log_config_path="app2.logging-config.yml")
+    app1 = WebApp("server1", log_config_path="app1.logging-config.yml")
+    app2 = WebApp("server2", log_config_path="app2.logging-config.yml")
     apps = [app1, app2]
     # Add a common handler which will capture all events (just for demonstration and
     # reference)
@@ -142,7 +143,7 @@ def main():
             break
 
     for app in apps:
-        print("%s processed %s requests" % (app.name, app.num_requests))
+        print("%s processed %s requests" % (app.server_name, app.num_requests))
 
 
 if __name__ == "__main__":

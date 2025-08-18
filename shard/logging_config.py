@@ -1,4 +1,4 @@
-from typing import Dict, Any
+from typing import Any, Dict, Generator
 import logging.config
 import contextlib
 from contextvars import ContextVar
@@ -56,9 +56,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
-                    unprefixed_config_lookup_map["formatters"].get(
-                        handler["formatter"], handler["formatter"]
-                    )
+                    unprefixed_config_lookup_map[
+                        "formatters"
+                    ].get(handler["formatter"], handler["formatter"])
                 )
             if "filters" in handler:
                 # Update the filter names
@@ -176,7 +176,7 @@ ctx_server_name: ContextVar = ContextVar("server_name")
 
 
 @contextlib.contextmanager
-def using_server_name(server_name: str) -> None:
+def using_server_name(server_name: str) -> Generator[None, None, None]:
     """
     Context manager for setting the `server_name`.
     """
@@ -221,10 +221,10 @@ def configure_logging_for_tenant_with_dict(
     server_name: str, log_config: Dict[str, Any]
 ):
     """
-    TODO
+    Configure logging for a specific tenant using a dictionary-based configuration.
 
     Args:
-        server_name: TODO
+        server_name: The server name of the tenant being configured.
         log_config: The logging config dict to work with. As described in
             https://docs.python.org/3/library/logging.config.html#dictionary-schema-details
     """
@@ -345,9 +345,9 @@ def configure_logging_for_tenant_with_dict(
         # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
         # function was added in Python 3.11.
         log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
-        assert isinstance(log_level, int), (
-            "Expected log level to be converted to an integer"
-        )
+        assert isinstance(
+            log_level, int
+        ), "Expected log level to be converted to an integer"
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
             server_name, log_level
         )
@@ -355,7 +355,9 @@ def configure_logging_for_tenant_with_dict(
         # If the logger already exists, we need to update its level
         is_root = name == ""
         existing_logger = root.manager.loggerDict.get(name) if not is_root else root
-        if existing_logger:
+        if existing_logger is not None and not isinstance(
+            existing_logger, logging.PlaceHolder
+        ):
             existing_logger.setLevel(
                 _get_most_permissive_log_level_across_tenants(name)
             )
@@ -380,15 +382,13 @@ def configure_logging_for_tenant_with_dict(
 
 def configure_logging_for_tenant(server_name: str, log_config_path: str):  #
     """
-    TODO
+    Configure logging for a specific tenant from a YAML configuration file.
 
     Args:
-        server_name: TODO
-        log_config_path: The path to the logging config file to load. The file contents should
+        server_name: The server name of the tenant being configured.
+        log_config_path: The path to the YAML logging config file to load. The file contents should
             conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
     """
-    print("asdf configure_logging_for_tenant", server_name)
-
     with open(log_config_path, "rb") as f:
         log_config = yaml.safe_load(f.read())
 
