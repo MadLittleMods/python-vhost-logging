@@ -56,9 +56,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
-                    unprefixed_config_lookup_map[
-                        "formatters"
-                    ].get(handler["formatter"], handler["formatter"])
+                    unprefixed_config_lookup_map["formatters"].get(
+                        handler["formatter"], handler["formatter"]
+                    )
                 )
             if "filters" in handler:
                 # Update the filter names
@@ -228,7 +228,7 @@ def configure_logging_for_tenant_with_dict(
         log_config: The logging config dict to work with. As described in
             https://docs.python.org/3/library/logging.config.html#dictionary-schema-details
     """
-    new_log_config = {}
+    new_log_config: Dict[str, Any] = {}
 
     # Raise if someone has configured this but we're not going to use their value
     assert not log_config.get("incremental"), (
@@ -345,9 +345,9 @@ def configure_logging_for_tenant_with_dict(
         # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
         # function was added in Python 3.11.
         log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
-        assert isinstance(
-            log_level, int
-        ), "Expected log level to be converted to an integer"
+        assert isinstance(log_level, int), (
+            "Expected log level to be converted to an integer"
+        )
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
             server_name, log_level
         )
