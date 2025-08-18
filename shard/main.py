@@ -1,11 +1,14 @@
 # main.py
+from typing import Dict, Optional
 import argparse
 from contextvars import ContextVar
 import logging
 import os
 from random import choice
 import shard.webapplib as webapplib
+
 # import threading
+from shard.logging_config import configure_logging_for_tenant_with_dict
 
 logger = logging.getLogger(__name__)
 root = logging.getLogger()
@@ -76,8 +79,13 @@ class WebApp:
     webapp-specific log.
     """
 
-    def __init__(self, name):
+    def __init__(self, name, log_config: Optional[Dict]):
         self.name = name
+
+        if log_config is not None:
+            configure_logging_for_tenant_with_dict(self.name, log_config)
+
+        # TODO
         handler = logging.FileHandler(name + ".log", "w")
         f = InjectingFilter(self)
         handler.setFormatter(formatter)

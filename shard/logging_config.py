@@ -1,5 +1,7 @@
 from typing import Dict, Any
 import logging.config
+import contextlib
+from contextvars import ContextVar
 import copy
 import itertools
 import yaml
@@ -103,9 +105,27 @@ Map from logger name to a map of server names to log levels.
 """
 
 
-# TODO: When a server is deprovisioned, clean-up `formatters`, `filters`, and `handlers`
-# and logger levels
-# TODO: Clean up `logger_name_to_server_name_to_log_level_map` when server is deprovisioned
+def cleanup_all_logging():
+    logger_name_to_server_name_to_log_level_map.clear()
+
+    # TODO: Remove any handlers, filters, formatters, and reset log levels
+
+
+# TODO: Call this somewhere
+def cleanup_logging_for_tenant(server_name: str):
+    """
+    Clear the logging configuration for a specific tenant.
+
+    Args:
+        server_name: The name of the server to clear the logging configuration for.
+    """
+    # Remove the server's log level from the map
+    for (
+        server_name_to_logger_levels
+    ) in logger_name_to_server_name_to_log_level_map.values():
+        server_name_to_logger_levels.pop(server_name, None)
+
+    # TODO: Remove any handlers, filters, and formatters associated with this server
 
 
 def _get_most_permissive_log_level(logger_name: str) -> int:
@@ -131,9 +151,50 @@ def _get_most_permissive_log_level(logger_name: str) -> int:
         # We ignore `logging.NOTSET` as that equates to no logging whereas we want to
         # find the level with the most logging out of all of the servers.
         elif log_level != logging.NOTSET:
-            min_log_level = max(min_log_level, log_level)
+            min_log_level = min(min_log_level, log_level)
 
     return min_log_level
+
+
+ctx_server_name: ContextVar = ContextVar("server_name")
+
+
+@contextlib.contextmanager
+def using_server_name(server_name: str):
+    reset_token = ctx_server_name.set(server_name)
+    try:
+        yield
+    finally:
+        ctx_server_name.reset(reset_token)
+
+
+class ServerFilter(logging.Filter):
+    """
+    A filter which ensures that only information for a specific server is included in
+    its log.
+    """
+
+    def __init__(self, server_name: str):
+        self.server_name = server_name
+
+    def filter(self, record):
+        # Only include logs for the current server
+        record.server_name = ctx_server_name.get()
+        if record.server_name != self.server_name:
+            return False
+
+        # Each server has its own log levels configured so we should adhere to that
+        root_server_name_to_logger_levels = (
+            logger_name_to_server_name_to_log_level_map.get("", {})
+        )
+        server_name_to_logger_levels = logger_name_to_server_name_to_log_level_map.get(
+            record.name, {}
+        )
+        root_level = root_server_name_to_logger_levels.get(
+            self.server_name, logging.NOTSET
+        )
+        logger_level = server_name_to_logger_levels.get(self.server_name, root_level)
+        return record.levelno >= logger_level
 
 
 def configure_logging_for_tenant_with_dict(
@@ -288,6 +349,11 @@ def configure_logging_for_tenant_with_dict(
             logging_dict_configurator.add_handlers(logger_instance, handlers)
         if filters := logger_config.get("filters"):
             logging_dict_configurator.add_filters(logger_instance, filters)
+
+    # Add a filter to each handler that only allows messages from the current server
+    server_filter = ServerFilter(server_name=server_name)
+    for handler_name, handler in handler_map.items():
+        handler.addFilter(server_filter)
 
 
 def configure_logging_for_tenant(server_name: str, log_config_path: str):  #

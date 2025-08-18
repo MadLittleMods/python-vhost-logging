@@ -4,7 +4,9 @@ import tempfile
 
 from shard.logging_config import (
     configure_logging_for_tenant_with_dict,
+    cleanup_all_logging,
     namespace_logging_dict_config,
+    using_server_name,
 )
 
 
@@ -143,10 +145,12 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
     Test `namespace_logging_dict_config`
     """
 
+    def tearDown(self):
+        cleanup_all_logging()
+
     def test_per_tenant_handlers(self):
         """
-        Test that each tenant can use the same log configuration but end up with their
-        own handlers.
+        Test that each tenant ends up with their own handlers.
         """
         with (
             tempfile.NamedTemporaryFile(buffering=0) as log_file1,
@@ -193,11 +197,16 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
                 },
             )
 
-            root_logger = logging.getLogger()
-            root_logger.info("root info")
+            for ctx in (
+                using_server_name("server1"),
+                using_server_name("server2"),
+            ):
+                with ctx:
+                    root_logger = logging.getLogger()
+                    root_logger.info("root info")
 
-            foo_logger = logging.getLogger("foo")
-            foo_logger.info("foo info")
+                    foo_logger = logging.getLogger("foo")
+                    foo_logger.info("foo info")
 
             log_file1.flush()
             log_file1.seek(0)
@@ -212,6 +221,135 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
                 line.decode("utf-8").strip(" \t\n\r") for line in log_file2.readlines()
             ]
             self.assertEqual(lines, ["root info", "foo info"])
+
+    def test_per_tenant_loggers(self):
+        """
+        Test that each tenant can configure their own set of log levels.
+        """
+        with (
+            tempfile.NamedTemporaryFile(buffering=0) as log_file1,
+            tempfile.NamedTemporaryFile(buffering=0) as log_file2,
+        ):
+            base_log_config = {
+                "version": 1,
+                "formatters": {"simple": {"format": "%(message)s"}},
+                "disable_existing_loggers": False,
+            }
+            configure_logging_for_tenant_with_dict(
+                server_name="server1",
+                log_config={
+                    **base_log_config,
+                    "handlers": {
+                        "file": {
+                            "class": "logging.FileHandler",
+                            "formatter": "simple",
+                            "filename": log_file1.name,
+                        }
+                    },
+                    "loggers": {
+                        "foo": {
+                            "level": "DEBUG",
+                        }
+                    },
+                    "root": {
+                        "level": "INFO",
+                        "handlers": ["file"],
+                    },
+                },
+            )
+            configure_logging_for_tenant_with_dict(
+                server_name="server2",
+                log_config={
+                    **base_log_config,
+                    "handlers": {
+                        "file": {
+                            "class": "logging.FileHandler",
+                            "formatter": "simple",
+                            "filename": log_file2.name,
+                        }
+                    },
+                    "loggers": {
+                        "foo": {
+                            "level": "INFO",
+                        }
+                    },
+                    "root": {
+                        "level": "ERROR",
+                        "handlers": ["file"],
+                    },
+                },
+            )
+
+            for ctx in (
+                using_server_name("server1"),
+                using_server_name("server2"),
+            ):
+                with ctx:
+                    root_logger = logging.getLogger()
+                    root_logger.error("root error")
+                    root_logger.warning("root warning")
+                    root_logger.info("root info")
+                    root_logger.debug("root debug")
+
+                    foo_logger = logging.getLogger("foo")
+                    foo_logger.error("foo error")
+                    foo_logger.warning("foo warning")
+                    foo_logger.info("foo info")
+                    foo_logger.debug("foo debug")
+
+                    bar_logger = logging.getLogger("bar")
+                    bar_logger.error("bar error")
+                    bar_logger.warning("bar warning")
+                    bar_logger.info("bar info")
+                    bar_logger.debug("bar debug")
+
+            # server1 is configured for INFO (and DEBUG for `foo`)
+            log_file1.flush()
+            log_file1.seek(0)
+            lines = [
+                line.decode("utf-8").strip(" \t\n\r") for line in log_file1.readlines()
+            ]
+            self.assertEqual(
+                lines,
+                [
+                    "root error",
+                    "root warning",
+                    "root info",
+                    # "root debug",
+                    "foo error",
+                    "foo warning",
+                    "foo info",
+                    "foo debug",
+                    "bar error",
+                    "bar warning",
+                    "bar info",
+                    # "bar debug",
+                ],
+            )
+
+            # server2 is configured for ERROR (and INFO for `foo`)
+            log_file2.flush()
+            log_file2.seek(0)
+            lines = [
+                line.decode("utf-8").strip(" \t\n\r") for line in log_file2.readlines()
+            ]
+            self.assertEqual(
+                lines,
+                [
+                    "root error",
+                    # "root warning",
+                    # "root info",
+                    # "root debug",
+                    "foo error",
+                    "foo warning",
+                    "foo info",
+                    # "foo debug",
+                    "bar error",
+                    # "bar warning",
+                    # "bar info",
+                    # "bar debug",
+                ],
+            )
 
 
 def main():
