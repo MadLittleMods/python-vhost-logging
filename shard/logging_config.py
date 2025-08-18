@@ -119,16 +119,25 @@ def cleanup_logging_for_tenant(server_name: str):
     Args:
         server_name: The name of the server to clear the logging configuration for.
     """
-    # Remove the server's log level from the map
+    # Clean-up `logger_name_to_server_name_to_log_level_map`
+    touched_logger_names = []
     for (
-        server_name_to_logger_levels
-    ) in logger_name_to_server_name_to_log_level_map.values():
-        server_name_to_logger_levels.pop(server_name, None)
+        logger_name,
+        server_name_to_logger_levels,
+    ) in logger_name_to_server_name_to_log_level_map.items():
+        previous_value = server_name_to_logger_levels.pop(server_name, None)
+        if previous_value is not None:
+            touched_logger_names.append(logger_name)
 
     # TODO: Remove any handlers, filters, and formatters associated with this server
 
+    # Shrink log levels as necessary
+    for logger_name in touched_logger_names:
+        logger = logging.getLogger(logger_name)
+        logger.setLevel(_get_most_permissive_log_level_across_tenants(logger_name))
 
-def _get_most_permissive_log_level(logger_name: str) -> int:
+
+def _get_most_permissive_log_level_across_tenants(logger_name: str) -> int:
     """
     Get the most permissive lowest log level for a logger across all tenants (excluding
     `logging.NOT_SET`).
@@ -336,7 +345,9 @@ def configure_logging_for_tenant_with_dict(
         is_root = name == ""
         existing_logger = root.manager.loggerDict.get(name) if not is_root else root
         if existing_logger:
-            existing_logger.setLevel(_get_most_permissive_log_level(name))
+            existing_logger.setLevel(
+                _get_most_permissive_log_level_across_tenants(name)
+            )
         # Otherwise, we need to create a new logger
         else:
             # TODO: Do we need to worry about doing the extra logic in `logging.config.dictConfig(log_config)`?
