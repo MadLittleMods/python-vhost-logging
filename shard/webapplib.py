@@ -15,5 +15,5 @@ def useful():
     foo_logger.debug("foo")
     bar_logger.debug("bar")
     baz_logger.debug("baz")
-    # Just sleep for a bit so other threads get to run
+    # Just sleep for a bit to simulate some work being done
     time.sleep(0.01)

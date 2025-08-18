@@ -6,8 +6,6 @@ import logging
 import os
 from random import choice
 import shard.webapplib as webapplib
-
-# import threading
 from shard.logging_config import configure_logging_for_tenant, using_server_name
 
 logger = logging.getLogger(__name__)
@@ -83,9 +81,8 @@ class WebApp:
 
     def process_request(self, request):
         """
-        This is the dummy method for processing a request. It's called on a
-        different thread for every request. We store the context information into
-        the context vars before doing anything else.
+        This is the dummy method for processing a request. We store the context
+        information into the context vars before doing work on the request itself.
         """
         with using_server_name(self.name):
             ctx_request.set(request)
@@ -128,7 +125,6 @@ def main():
     app1 = WebApp("app1", log_config_path="app1.logging-config.yml")
     app2 = WebApp("app2", log_config_path="app2.logging-config.yml")
     apps = [app1, app2]
-    # threads = []
     # Add a common handler which will capture all events (just for demonstration and
     # reference)
     handler = logging.FileHandler("app.log", "w")
@@ -141,17 +137,9 @@ def main():
             # Pick an app at random and a request for it to process
             app = choice(apps)
             request = choice(REQUESTS)
-            # Process the request in its own thread
-            # t = threading.Thread(target=app.process_request, args=(request,))
-            # threads.append(t)
-            # t.start()
             app.process_request(request)
         except KeyboardInterrupt:
             break
-
-    # Wait for the threads to terminate
-    # for t in threads:
-    #     t.join()
 
     for app in apps:
         print("%s processed %s requests" % (app.name, app.num_requests))
