@@ -4,12 +4,16 @@ import time
 
 logger = logging.getLogger(__name__)
 
+foo_logger = logging.getLogger("foo")
+bar_logger = logging.getLogger("bar")
+baz_logger = logging.getLogger("baz")
+
 
 def useful():
     # Just a representative event logged from the library
-    logger.error("error from webapplib!")
-    logger.warning("warning from webapplib!")
-    logger.info("info from webapplib!")
-    logger.debug("debug from webapplib!")
+    logger.debug("Hello from webapplib!")
+    foo_logger.debug("foo")
+    bar_logger.debug("bar")
+    baz_logger.debug("baz")
     # Just sleep for a bit so other threads get to run
     time.sleep(0.01)
