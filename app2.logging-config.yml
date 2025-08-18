@@ -2,7 +2,7 @@ version: 1
 
 formatters:
   precise:
-    format: "%(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
+    format: "%(server_name)s %(name)-9s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
 
 # filters:
 #   TODO
@@ -14,7 +14,7 @@ handlers:
   file:
       class: logging.FileHandler
       formatter: precise
-      filename: app1.log
+      filename: app2.log
 
 loggers:
     # foo:

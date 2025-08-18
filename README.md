@@ -6,7 +6,7 @@ Allows for per-tenant logging configuration.
 
 Terminology:
 
- - shard: A single instance that can host multiple server tenants.
+ - shard: A single Python instance that can host multiple server tenants.
  - tenant: A single server instance hosted by a shard, with its own configuration. You
    might also think of this as a "virtual host".
 
@@ -25,9 +25,11 @@ per-server logging config.
 >
 > *-- https://docs.python.org/3/howto/logging-cookbook.html#use-of-contextvars*
 
+This demo expands on the idea to allow per-tenant logging configuration so each tenant
+can configure its own `formatters`, `filters`, `handler`, and log levels for the various
+`loggers`/`root`.
 
 ### Install dependencies
-
 
 ```
 poetry install

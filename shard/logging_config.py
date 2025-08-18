@@ -106,6 +106,11 @@ Map from logger name to a map of server names to log levels.
 
 
 def cleanup_all_logging():
+    """
+    Clean-up all logging machinery configured across the Python instance.
+
+    Useful for tests
+    """
     logger_name_to_server_name_to_log_level_map.clear()
 
     # TODO: Remove any handlers, filters, formatters, and reset log levels
@@ -114,7 +119,7 @@ def cleanup_all_logging():
 # TODO: Call this somewhere
 def cleanup_logging_for_tenant(server_name: str):
     """
-    Clear the logging configuration for a specific tenant.
+    Clear the logging machinery configured for a specific tenant.
 
     Args:
         server_name: The name of the server to clear the logging configuration for.
@@ -126,6 +131,8 @@ def cleanup_logging_for_tenant(server_name: str):
         server_name_to_logger_levels,
     ) in logger_name_to_server_name_to_log_level_map.items():
         previous_value = server_name_to_logger_levels.pop(server_name, None)
+        # If we just removed a log level, keep track of it as we might be able to shrink log
+        # level configured across the whole Python process below.
         if previous_value is not None:
             touched_logger_names.append(logger_name)
 
@@ -169,7 +176,11 @@ ctx_server_name: ContextVar = ContextVar("server_name")
 
 
 @contextlib.contextmanager
-def using_server_name(server_name: str):
+def using_server_name(server_name: str) -> None:
+    """
+    Context manager for setting the `server_name`.
+    """
+
     reset_token = ctx_server_name.set(server_name)
     try:
         yield
@@ -376,6 +387,7 @@ def configure_logging_for_tenant(server_name: str, log_config_path: str):  #
         log_config_path: The path to the logging config file to load. The file contents should
             conform to https://docs.python.org/3/library/logging.config.html#logging-config-dictschema
     """
+    print("asdf configure_logging_for_tenant", server_name)
 
     with open(log_config_path, "rb") as f:
         log_config = yaml.safe_load(f.read())

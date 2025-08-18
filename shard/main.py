@@ -1,5 +1,5 @@
 # main.py
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 import argparse
 from contextvars import ContextVar
 import logging
@@ -8,7 +8,7 @@ from random import choice
 import shard.webapplib as webapplib
 
 # import threading
-from shard.logging_config import configure_logging_for_tenant_with_dict
+from shard.logging_config import configure_logging_for_tenant, using_server_name
 
 logger = logging.getLogger(__name__)
 root = logging.getLogger()
@@ -45,32 +45,26 @@ REQUESTS = [
 # such as HTTP method, client IP and username
 
 formatter = logging.Formatter(
-    "%(appName)s %(name)-9s %(user)-6s %(ip)s %(method)-4s %(message)s"
+    "%(server_name)s %(name)-15s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
 )
 
 # Create our context variables. These will be filled at the start of request
 # processing, and used in the logging that happens during that processing
 
 ctx_request: ContextVar = ContextVar("request")
-ctx_appname: ContextVar = ContextVar("appname")
 
 
-class InjectingFilter(logging.Filter):
+class RequestContextLoggingFilter(logging.Filter):
     """
-    A filter which injects context-specific information into logs and ensures
-    that only information for a specific webapp is included in its log
+    A filter which injects request information into logs
     """
-
-    def __init__(self, app):
-        self.app = app
 
     def filter(self, record):
         request = ctx_request.get()
         record.method = request.method
         record.ip = request.ip
         record.user = request.user
-        record.appName = appName = ctx_appname.get()
-        return appName == self.app.name
+        return True
 
 
 class WebApp:
@@ -79,18 +73,12 @@ class WebApp:
     webapp-specific log.
     """
 
-    def __init__(self, name, log_config: Optional[Dict]):
+    def __init__(self, name: str, log_config_path: str):
         self.name = name
 
-        if log_config is not None:
-            configure_logging_for_tenant_with_dict(self.name, log_config)
+        if log_config_path is not None:
+            configure_logging_for_tenant(self.name, log_config_path)
 
-        # TODO
-        handler = logging.FileHandler(name + ".log", "w")
-        f = InjectingFilter(self)
-        handler.setFormatter(formatter)
-        handler.addFilter(f)
-        root.addHandler(handler)
         self.num_requests = 0
 
     def process_request(self, request):
@@ -99,37 +87,50 @@ class WebApp:
         different thread for every request. We store the context information into
         the context vars before doing anything else.
         """
-        ctx_request.set(request)
-        ctx_appname.set(self.name)
-        self.num_requests += 1
-        logger.debug("Request processing started")
-        webapplib.useful()
-        logger.debug("Request processing finished")
+        with using_server_name(self.name):
+            ctx_request.set(request)
+            self.num_requests += 1
+            logger.debug("Request processing started")
+            webapplib.useful()
+            logger.debug("Request processing finished")
 
 
 def main():
-    fn = os.path.splitext(os.path.basename(__file__))[0]
-    adhf = argparse.ArgumentDefaultsHelpFormatter
-    ap = argparse.ArgumentParser(
-        formatter_class=adhf,
-        prog=fn,
+    program_name = os.path.splitext(os.path.basename(__file__))[0]
+    arg_parser = argparse.ArgumentParser(
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        prog=program_name,
         description="Simulate a couple of web "
         "applications handling some "
         "requests, showing how request "
         "context can be used to "
         "populate logs",
     )
-    aa = ap.add_argument
-    aa("--count", "-c", type=int, default=100, help="How many requests to simulate")
-    options = ap.parse_args()
+    arg_parser.add_argument(
+        "--count", "-c", type=int, default=100, help="How many requests to simulate"
+    )
+    options = arg_parser.parse_args()
+
+    # We add a log record factory that runs all messages through the
+    # `RequestContextLoggingFilter` so each log has some information about the request.
+    log_context_filter = RequestContextLoggingFilter()
+    old_factory = logging.getLogRecordFactory()
+
+    def log_record_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+        record = old_factory(*args, **kwargs)
+        log_context_filter.filter(record)
+        return record
+
+    logging.setLogRecordFactory(log_record_factory)
 
     # Create the dummy webapps and put them in a list which we can use to select
     # from randomly
-    app1 = WebApp("app1")
-    app2 = WebApp("app2")
+    app1 = WebApp("app1", log_config_path="app1.logging-config.yml")
+    app2 = WebApp("app2", log_config_path="app2.logging-config.yml")
     apps = [app1, app2]
     # threads = []
-    # Add a common handler which will capture all events
+    # Add a common handler which will capture all events (just for demonstration and
+    # reference)
     handler = logging.FileHandler("app.log", "w")
     handler.setFormatter(formatter)
     root.addHandler(handler)
