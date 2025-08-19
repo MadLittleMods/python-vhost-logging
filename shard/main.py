@@ -145,6 +145,9 @@ def main():
     for app in apps:
         print("%s processed %s requests" % (app.server_name, app.num_requests))
 
+    # When you deprovision a server, just call
+    # `cleanup_logging_for_tenant(server_name="server1")`
+
 
 if __name__ == "__main__":
     main()

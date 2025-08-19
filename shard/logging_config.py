@@ -56,9 +56,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
-                    unprefixed_config_lookup_map["formatters"].get(
-                        handler["formatter"], handler["formatter"]
-                    )
+                    unprefixed_config_lookup_map[
+                        "formatters"
+                    ].get(handler["formatter"], handler["formatter"])
                 )
             if "filters" in handler:
                 # Update the filter names
@@ -128,7 +128,6 @@ def cleanup_all_logging():
             logger.removeFilter(filter)
 
 
-# TODO: Call this somewhere
 def cleanup_logging_for_tenant(server_name: str):
     """
     Clear the logging machinery configured for a specific tenant.
@@ -157,10 +156,10 @@ def cleanup_logging_for_tenant(server_name: str):
         # Remove any `handlers` (includes `formatters`), `filters` associated with this
         # server
         for handler in logger.handlers:
-            if handler.name.startswith(f"{server_name}."):
+            if handler.name is not None and handler.name.startswith(f"{server_name}."):
                 logger.removeHandler(handler)
         for filter in logger.filters:
-            if filter.name.startswith(f"{server_name}."):
+            if hasattr(filter, "name") and filter.name.startswith(f"{server_name}."):
                 logger.removeFilter(filter)
 
 
@@ -365,9 +364,9 @@ def configure_logging_for_tenant_with_dict(
         # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
         # function was added in Python 3.11.
         log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
-        assert isinstance(log_level, int), (
-            "Expected log level to be converted to an integer"
-        )
+        assert isinstance(
+            log_level, int
+        ), "Expected log level to be converted to an integer"
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
             server_name, log_level
         )
