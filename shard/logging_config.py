@@ -111,9 +111,21 @@ def cleanup_all_logging():
 
     Useful for tests
     """
+    touched_logger_names = logger_name_to_server_name_to_log_level_map.keys()
     logger_name_to_server_name_to_log_level_map.clear()
 
-    # TODO: Remove any handlers, filters, formatters, and reset log levels
+    # Remove any `handlers`, `filters, `formatters`, and reset log levels
+    for logger_name in touched_logger_names:
+        logger = logging.getLogger(logger_name)
+        # Shrink log levels as necessary
+        logger.setLevel(_get_most_permissive_log_level_across_tenants(logger_name))
+
+        # Remove any `handlers` (includes `formatters`), `filters` associated with this
+        # server
+        for handler in logger.handlers:
+            logger.removeHandler(handler)
+        for filter in logger.filters:
+            logger.removeFilter(filter)
 
 
 # TODO: Call this somewhere
@@ -136,12 +148,20 @@ def cleanup_logging_for_tenant(server_name: str):
         if previous_value is not None:
             touched_logger_names.append(logger_name)
 
-    # TODO: Remove any handlers, filters, and formatters associated with this server
-
-    # Shrink log levels as necessary
+    # Remove any `handlers`, `filters, `formatters`, and reset log levels
     for logger_name in touched_logger_names:
         logger = logging.getLogger(logger_name)
+        # Shrink log levels as necessary
         logger.setLevel(_get_most_permissive_log_level_across_tenants(logger_name))
+
+        # Remove any `handlers` (includes `formatters`), `filters` associated with this
+        # server
+        for handler in logger.handlers:
+            if handler.name.startswith(f"{server_name}."):
+                logger.removeHandler(handler)
+        for filter in logger.filters:
+            if filter.name.startswith(f"{server_name}."):
+                logger.removeFilter(filter)
 
 
 def _get_most_permissive_log_level_across_tenants(logger_name: str) -> int:
