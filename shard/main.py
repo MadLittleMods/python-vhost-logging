@@ -15,7 +15,7 @@ root.setLevel(logging.DEBUG)
 # Note that the format string includes references to request context information
 # such as HTTP method, client IP and username
 formatter = logging.Formatter(
-    "%(server_name)s %(name)-15s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
+    "%(server_name)s %(name)-20s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
 )
 
 

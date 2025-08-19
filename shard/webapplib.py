@@ -4,9 +4,9 @@ import time
 
 logger = logging.getLogger(__name__)
 
-foo_logger = logging.getLogger("foo")
-bar_logger = logging.getLogger("bar")
-baz_logger = logging.getLogger("baz")
+foo_logger = logger.getChild("foo")
+bar_logger = logger.getChild("bar")
+baz_logger = logger.getChild("baz")
 
 
 def useful():

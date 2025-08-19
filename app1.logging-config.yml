@@ -2,7 +2,7 @@ version: 1
 
 formatters:
   precise:
-    format: "%(server_name)s %(name)-15s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
+    format: "%(server_name)s %(name)-20s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
 
 # filters:
 #   TODO
@@ -19,11 +19,11 @@ handlers:
 loggers:
     shard.main:
         level: DEBUG
-    foo:
+    shard.webapplib.foo:
         level: DEBUG
-    # bar:
+    # shard.webapplib.bar:
     #     level: DEBUG
-    baz:
+    shard.webapplib.baz:
         level: DEBUG
 
 root:
