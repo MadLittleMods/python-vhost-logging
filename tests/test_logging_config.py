@@ -386,10 +386,17 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
             # Deprovision the tenant
             cleanup_logging_for_tenant("server1")
 
+            # Add a null handler so we don't see output in the tests
+            root_logger = logging.getLogger()
+            null_log_handler = logging.NullHandler()
+            root_logger.addHandler(null_log_handler)
+
             # Log after deprovisioning
             with using_server_name("server1"):
-                root_logger = logging.getLogger()
                 root_logger.error("root error")
+
+            # Clean-up
+            root_logger.removeHandler(null_log_handler)
 
             log_file1.flush()
             log_file1.seek(0)

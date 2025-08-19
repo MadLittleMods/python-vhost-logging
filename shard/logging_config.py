@@ -56,9 +56,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
-                    unprefixed_config_lookup_map["formatters"].get(
-                        handler["formatter"], handler["formatter"]
-                    )
+                    unprefixed_config_lookup_map[
+                        "formatters"
+                    ].get(handler["formatter"], handler["formatter"])
                 )
             if "filters" in handler:
                 # Update the filter names
@@ -112,7 +112,8 @@ def cleanup_all_logging():
 
     Useful for tests
     """
-    touched_logger_names = logger_name_to_server_name_to_log_level_map.keys()
+    # Get a list of keys before we clear out the map
+    touched_logger_names = list(logger_name_to_server_name_to_log_level_map.keys())
     logger_name_to_server_name_to_log_level_map.clear()
 
     # Remove any `handlers`, `filters, `formatters`, and reset log levels
@@ -122,10 +123,12 @@ def cleanup_all_logging():
         logger.setLevel(_get_most_permissive_log_level_across_tenants(logger_name))
 
         # Remove any `handlers` (includes `formatters`), `filters` associated with this
-        # server
-        for handler in logger.handlers:
+        # server.
+        #
+        # We have to make a copy because we want to remove items as we iterate over the list
+        for handler in list(logger.handlers):
             logger.removeHandler(handler)
-        for filter in logger.filters:
+        for filter in list(logger.filters):
             logger.removeFilter(filter)
 
 
@@ -156,10 +159,12 @@ def cleanup_logging_for_tenant(server_name: str):
 
         # Remove any `handlers` (includes `formatters`), `filters` associated with this
         # server
-        for handler in logger.handlers:
+        #
+        # We have to make a copy because we want to remove items as we iterate over the list
+        for handler in list(logger.handlers):
             if handler.name is not None and handler.name.startswith(f"{server_name}."):
                 logger.removeHandler(handler)
-        for filter in logger.filters:
+        for filter in list(logger.filters):
             if hasattr(filter, "name") and filter.name.startswith(f"{server_name}."):
                 logger.removeFilter(filter)
 
@@ -368,9 +373,9 @@ def configure_logging_for_tenant_with_dict(
         # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
         # function was added in Python 3.11.
         log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
-        assert isinstance(log_level, int), (
-            "Expected log level to be converted to an integer"
-        )
+        assert isinstance(
+            log_level, int
+        ), "Expected log level to be converted to an integer"
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
             server_name, log_level
         )
