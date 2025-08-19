@@ -1,4 +1,4 @@
-# Per-tenant logging for vhosting
+# Per-tenant logging for vhosting in Python
 
 Proof of concept for per-tenant logging in a multi-tenant/virtual hosting environment.
 
@@ -6,7 +6,7 @@ Allows for per-tenant logging configuration.
 
 Terminology:
 
- - shard: A single Python instance that can host multiple server tenants.
+ - shard: The overarching manager that can provision multiple server tenants.
  - tenant: A single server instance hosted by a shard, with its own configuration. You
    might also think of this as a "virtual host".
 

@@ -32,12 +32,10 @@ root:
 
 
 
-# We set this to false so that the loggers stay enabled when we add more homeserver
+# We set this to false so that the loggers stay enabled when we add more
 # tenants.
 #
-# XXX: This defaults to true and will cause havoc with our logging because one
-# homeserver tenant will configure logging and create the loggers and then the second
-# homeserver tenant will configure logging again (which would
-# `disable_existing_loggers`) and since all of the homeservers use the same loggers,
-# nothing gets logged anymore.
+# XXX: This defaults to true and will cause havoc with our logging because one tenant
+# will configure logging and create the loggers and then the second tenant will
+# configure logging again (which would `disable_existing_loggers`).
 disable_existing_loggers: false

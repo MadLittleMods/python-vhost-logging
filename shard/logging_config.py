@@ -56,9 +56,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
             if "formatter" in handler:
                 # Update the formatter name
                 new_log_config["handlers"][handler_name]["formatter"] = (
-                    unprefixed_config_lookup_map[
-                        "formatters"
-                    ].get(handler["formatter"], handler["formatter"])
+                    unprefixed_config_lookup_map["formatters"].get(
+                        handler["formatter"], handler["formatter"]
+                    )
                 )
             if "filters" in handler:
                 # Update the filter names
@@ -97,8 +97,9 @@ def namespace_logging_dict_config(namespace: str, log_config: Dict) -> Dict:
     return new_log_config
 
 
-# TODO: We probably have to use `instance_id` instead of `server_name` to support
-# multiple workers being in the same Python process
+# TODO: We probably have to use `instance_id` (unique ID for each server process
+# instance) instead of `server_name` to support multiple workers of the same server
+# being in the same Python process.
 logger_name_to_server_name_to_log_level_map: Dict[str, Dict[str, int]] = {}
 """
 Map from logger name to a map of server names to log levels.
@@ -192,12 +193,18 @@ def _get_most_permissive_log_level_across_tenants(logger_name: str) -> int:
 
 
 ctx_server_name: ContextVar = ContextVar("server_name")
+"""
+Stores the current `server_name` for the current request context so we can include it in
+logs.
+"""
 
 
 @contextlib.contextmanager
 def using_server_name(server_name: str) -> Generator[None, None, None]:
     """
     Context manager for setting the `server_name`.
+
+    A simple convenience wrapper for `ctx_server_name.set(server_name)`.
     """
 
     reset_token = ctx_server_name.set(server_name)
@@ -288,9 +295,6 @@ def configure_logging_for_tenant_with_dict(
     # other tenants (because we namespaced it), we basically just apply the same logic
     # that `logging.config.dictConfig(log_config)` would do without clearing existing
     # handlers/loggers.
-    #
-    # TODO: Make sure we think about edge cases where a tenant is re-provisioned on the
-    # same shard.
 
     logging_dict_configurator = logging.config.DictConfigurator(new_log_config)
 
@@ -364,9 +368,9 @@ def configure_logging_for_tenant_with_dict(
         # `logging.getLevelNamesMapping()` and handle the lookup ourselves but that
         # function was added in Python 3.11.
         log_level = logging.getLevelName(logger_config.get("level", "NOTSET"))
-        assert isinstance(
-            log_level, int
-        ), "Expected log level to be converted to an integer"
+        assert isinstance(log_level, int), (
+            "Expected log level to be converted to an integer"
+        )
         logger_name_to_server_name_to_log_level_map.setdefault(name, {}).setdefault(
             server_name, log_level
         )

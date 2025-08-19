@@ -12,6 +12,30 @@ logger = logging.getLogger(__name__)
 root = logging.getLogger()
 root.setLevel(logging.DEBUG)
 
+# Note that the format string includes references to request context information
+# such as HTTP method, client IP and username
+formatter = logging.Formatter(
+    "%(server_name)s %(name)-15s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
+)
+
+
+# Create our context variables. These will be filled at the start of request
+# processing, and used in the logging that happens during that processing
+ctx_request: ContextVar = ContextVar("request")
+
+
+class RequestContextLoggingFilter(logging.Filter):
+    """
+    A filter which injects request information into logs
+    """
+
+    def filter(self, record):
+        request = ctx_request.get()
+        record.method = request.method
+        record.ip = request.ip
+        record.user = request.user
+        return True
+
 
 class Request:
     """
@@ -39,31 +63,6 @@ REQUESTS = [
     Request("POST", "192.168.3.22", "sheila"),
 ]
 
-# Note that the format string includes references to request context information
-# such as HTTP method, client IP and username
-
-formatter = logging.Formatter(
-    "%(server_name)s %(name)-15s %(user)-6s %(ip)s %(levelname)-7s %(method)-4s %(message)s"
-)
-
-# Create our context variables. These will be filled at the start of request
-# processing, and used in the logging that happens during that processing
-
-ctx_request: ContextVar = ContextVar("request")
-
-
-class RequestContextLoggingFilter(logging.Filter):
-    """
-    A filter which injects request information into logs
-    """
-
-    def filter(self, record):
-        request = ctx_request.get()
-        record.method = request.method
-        record.ip = request.ip
-        record.user = request.user
-        return True
-
 
 class WebApp:
     """
@@ -73,11 +72,10 @@ class WebApp:
 
     def __init__(self, server_name: str, log_config_path: str):
         self.server_name = server_name
+        self.num_requests = 0
 
         if log_config_path is not None:
             configure_logging_for_tenant(self.server_name, log_config_path)
-
-        self.num_requests = 0
 
     def process_request(self, request):
         """
@@ -98,11 +96,13 @@ def main():
     arg_parser = argparse.ArgumentParser(
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         prog=program_name,
-        description="Simulate a couple of web "
-        "applications handling some "
-        "requests, showing how request "
-        "context can be used to "
-        "populate logs",
+        description=(
+            "Simulate a couple of web "
+            "applications handling some "
+            "requests, showing how request "
+            "context can be used to "
+            "populate logs"
+        ),
     )
     arg_parser.add_argument(
         "--count", "-c", type=int, default=100, help="How many requests to simulate"
