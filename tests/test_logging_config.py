@@ -149,6 +149,82 @@ class ConfigureLoggingForTenantCase(unittest.TestCase):
     def tearDown(self):
         cleanup_all_logging()
 
+    def test_avoid_disabling_child_loggers(self):
+        """
+        Test that child loggers take precedence over parent loggers when both are
+        configured.
+        """
+        with tempfile.NamedTemporaryFile(buffering=0) as log_file1:
+            configure_logging_for_tenant_with_dict(
+                server_name="server1",
+                log_config={
+                    "version": 1,
+                    "formatters": {"simple": {"format": "%(message)s"}},
+                    "loggers": {
+                        # Important part of the test: in the configuration source order, we
+                        # explicitly enable this child logger.
+                        "foo.bar": {
+                            "level": "DEBUG",
+                        },
+                        # Important part of the test: in the configuration source order,
+                        # we disable the parent logger *after* the child logger. Even
+                        # though it comes after in the config, we still expect more
+                        # specific child loggers to take precedence.
+                        "foo": {
+                            "level": "ERROR",
+                        },
+                    },
+                    "root": {
+                        "level": "NOTSET",
+                        "handlers": ["file"],
+                    },
+                    "handlers": {
+                        "file": {
+                            "class": "logging.FileHandler",
+                            "formatter": "simple",
+                            "filename": log_file1.name,
+                        }
+                    },
+                    "disable_existing_loggers": False,
+                },
+            )
+
+            with using_server_name("server1"):
+                # `foo` is configured as `ERROR`
+                foo_logger = logging.getLogger("foo")
+                foo_logger.error("foo error")
+                foo_logger.debug("foo debug")
+
+                # `foo.bar` is configured as `DEBUG`
+                foobar_logger = foo_logger.getChild("bar")
+                foobar_logger.error("foobar error")
+                foobar_logger.debug("foobar debug")
+
+                # `foo.baz` inherits from `foo` since it's not explicitly configured
+                foobaz_logger = foo_logger.getChild("baz")
+                foobaz_logger.error("foobaz error")
+                foobaz_logger.debug("foobaz debug")
+
+            log_file1.flush()
+            log_file1.seek(0)
+            lines = [
+                line.decode("utf-8").strip(" \t\n\r") for line in log_file1.readlines()
+            ]
+            self.assertEqual(
+                lines,
+                [
+                    # `foo` is configured as `ERROR`
+                    "foo error",
+                    # "foo debug",
+                    # `foo.bar` is configured as `DEBUG`
+                    "foobar error",
+                    "foobar debug",
+                    # `foo.baz` inherits from `foo` since it's not explicitly configured
+                    "foobaz error",
+                    # "foobaz debug",
+                ],
+            )
+
     def test_per_tenant_handlers(self):
         """
         Test that each tenant ends up with their own handlers.

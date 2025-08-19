@@ -383,19 +383,16 @@ def configure_logging_for_tenant_with_dict(
         # If the logger already exists, we need to update its level
         is_root = name == ""
         existing_logger = root.manager.loggerDict.get(name) if not is_root else root
-        if existing_logger is not None and not isinstance(
-            existing_logger, logging.PlaceHolder
-        ):
+        if existing_logger is not None and isinstance(existing_logger, logging.Logger):
             existing_logger.setLevel(
                 _get_most_permissive_log_level_across_tenants(name)
             )
         # Otherwise, we need to create a new logger
         else:
-            # TODO: Do we need to worry about doing the extra logic in `logging.config.dictConfig(log_config)`?
             logging_dict_configurator.configure_logger(name, logger_config)
 
-        # Since Python doesn't handle this for us for `incremental` updates, we need
-        # to do it manually
+        # Since Python logging library doesn't handle this for us for `incremental`
+        # updates, we need to do it manually
         logger_instance = logging.getLogger(name)
         if handlers := logger_config.get("handlers"):
             logging_dict_configurator.add_handlers(logger_instance, handlers)
